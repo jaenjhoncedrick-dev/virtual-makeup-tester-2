@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Virtual Makeup Tester Pro</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils"></script>
+
+<style>
+body{
+  margin:0;
+  background:#111;
+  color:white;
+  font-family:Arial;
+  text-align:center;
+}
+#container{
+  position:relative;
+  display:inline-block;
+}
+video, canvas{
+  width:100vw;
+  max-width:480px;
+  border-radius:15px;
+}
+canvas{
+  position:absolute;
+  left:0;
+  top:0;
+}
+.controls{
+  margin-top:10px;
+}
+select,input{
+  padding:5px;
+  margin:5px;
+  border-radius:5px;
+  border:none;
+}
+</style>
+</head>
+<body>
+
+<h2>💄 Virtual Makeup Tester PRO</h2>
+
+<div id="container">
+  <video id="video" autoplay playsinline></video>
+  <canvas id="canvas"></canvas>
+</div>
+
+<div class="controls">
+  <select id="productType">
+    <option value="lipstick">Lipstick</option>
+    <option value="blush">Blush</option>
+    <option value="eyeshadow">Eyeshadow</option>
+  </select>
+
+  <select id="shadeSelect"></select>
+
+  <label>Opacity</label>
+  <input type="range" id="opacity" min="0.3" max="0.9" step="0.05" value="0.6">
+</div>
+
+<script>
+const video = document.getElementById("video");
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+let currentOpacity = 0.6;
+let selectedColor = "rgba(200,0,0,0.6)";
+
+document.getElementById("opacity").addEventListener("input",(e)=>{
+  currentOpacity=parseFloat(e.target.value);
+});
+
+const shades = {
+  lipstick:[
+    "rgba(180,0,0,0.6)",
+    "rgba(150,0,40,0.6)",
+    "rgba(255,90,120,0.6)",
+    "rgba(200,60,80,0.6)",
+    "rgba(120,30,60,0.6)",
+    "rgba(255,110,80,0.6)",
+    "rgba(170,90,70,0.6)",
+    "rgba(255,0,120,0.6)"
+  ],
+  blush:[
+    "rgba(255,120,100,0.4)",
+    "rgba(255,140,160,0.4)",
+    "rgba(200,80,90,0.4)",
+    "rgba(255,100,130,0.4)",
+    "rgba(255,170,150,0.4)"
+  ],
+  eyeshadow:[
+    "rgba(150,90,50,0.5)",
+    "rgba(200,150,80,0.5)",
+    "rgba(120,40,100,0.5)",
+    "rgba(0,120,80,0.5)",
+    "rgba(90,90,150,0.5)",
+    "rgba(255,150,0,0.5)"
+  ]
+};
+
+const shadeSelect=document.getElementById("shadeSelect");
+const productType=document.getElementById("productType");
+
+function loadShades(){
+  shadeSelect.innerHTML="";
+  shades[productType.value].forEach(color=>{
+    let opt=document.createElement("option");
+    opt.value=color;
+    opt.text=color;
+    shadeSelect.appendChild(opt);
+  });
+}
+loadShades();
+
+productType.addEventListener("change",loadShades);
+shadeSelect.addEventListener("change",(e)=>{
+  selectedColor=e.target.value;
+});
+
+navigator.mediaDevices.getUserMedia({video:true}).then(stream=>{
+  video.srcObject=stream;
+});
+
+const faceMesh=new FaceMesh({
+  locateFile:(file)=>`https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`
+});
+
+faceMesh.setOptions({
+  maxNumFaces:1,
+  refineLandmarks:true,
+  minDetectionConfidence:0.5,
+  minTrackingConfidence:0.5
+});
+
+faceMesh.onResults(results=>{
+  canvas.width=video.videoWidth;
+  canvas.height=video.videoHeight;
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  if(results.multiFaceLandmarks){
+    results.multiFaceLandmarks.forEach(landmarks=>{
+      applyMakeup(landmarks);
+    });
+  }
+});
+
+const camera=new Camera(video,{
+  onFrame:async()=>{
+    await faceMesh.send({image:video});
+  },
+  width:480,
+  height:480
+});
+camera.start();
+
+function applyMakeup(landmarks){
+
+  ctx.globalCompositeOperation="source-over";
+  ctx.globalAlpha=currentOpacity;
+
+  if(productType.value==="lipstick"){
+    drawSoftArea([61,146,91,181,84,17,314,405,321,375],landmarks);
+  }
+
+  if(productType.value==="blush"){
+    drawCircleBlend(234,landmarks);
+    drawCircleBlend(454,landmarks);
+  }
+
+  if(productType.value==="eyeshadow"){
+    drawSoftArea([33,160,158,133],landmarks);
+    drawSoftArea([263,387,385,362],landmarks);
+  }
+
+  ctx.globalAlpha=1;
+}
+
+function drawSoftArea(points,landmarks){
+  ctx.beginPath();
+  points.forEach((p,i)=>{
+    let x=landmarks[p].x*canvas.width;
+    let y=landmarks[p].y*canvas.height;
+    if(i===0) ctx.moveTo(x,y);
+    else ctx.lineTo(x,y);
+  });
+  ctx.closePath();
+
+  ctx.fillStyle=selectedColor.replace(/[\d\.]+\)$/g,currentOpacity+")");
+  ctx.shadowBlur=25;
+  ctx.shadowColor=selectedColor;
+  ctx.fill();
+  ctx.shadowBlur=0;
+}
+
+function drawCircleBlend(point,landmarks){
+  let x=landmarks[point].x*canvas.width;
+  let y=landmarks[point].y*canvas.height;
+
+  let gradient=ctx.createRadialGradient(x,y,10,x,y,60);
+  gradient.addColorStop(0,selectedColor.replace(/[\d\.]+\)$/g,currentOpacity+")"));
+  gradient.addColorStop(1,"transparent");
+
+  ctx.fillStyle=gradient;
+  ctx.beginPath();
+  ctx.arc(x,y,60,0,2*Math.PI);
+  ctx.fill();
+}
+
+</script>
+</body>
+  </html>
